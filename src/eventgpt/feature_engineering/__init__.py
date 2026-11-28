@@ -22,7 +22,15 @@ from eventgpt.feature_engineering.attention_heads import (
     token_attributes,
 )
 from eventgpt.feature_engineering.embeddings import EmbeddingFeatures, OutputRecorder
-from eventgpt.feature_engineering.feast_views import column_groups, feature_view, meta_tags, redshift_table
+from eventgpt.feature_engineering.feast_views import (
+    POSTGRES_MAX_COLUMNS,
+    REDSHIFT_MAX_COLUMNS,
+    column_groups,
+    feature_view,
+    meta_tags,
+    postgres_table,
+    redshift_table,
+)
 from eventgpt.feature_engineering.interventions import AttentionIntervention, drop_events, grad_rollout, occlusion, rollout
 from eventgpt.feature_engineering.sagemaker_features import (
     SAGEMAKER_MAX_FEATURES,
@@ -33,6 +41,8 @@ from eventgpt.feature_engineering.sagemaker_features import (
 )
 
 __all__ = [
+    "POSTGRES_MAX_COLUMNS",
+    "REDSHIFT_MAX_COLUMNS",
     "SAGEMAKER_MAX_FEATURES",
     "AttentionIntervention",
     "AttentionRecorder",
@@ -53,6 +63,7 @@ __all__ = [
     "model_fingerprint",
     "OutputRecorder",
     "occlusion",
+    "postgres_table",
     "put_records",
     "query_rows",
     "records",

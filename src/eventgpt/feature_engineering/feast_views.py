@@ -15,12 +15,13 @@ the attribute list) into the view's tags, where the Feast registry shows which m
     attention = feature_view(store, "attention_heads", [client], source, ttl=timedelta(days=62))
 
 The entity is the client and the cut is the timestamp: get_historical_features then gives each label the client's
-latest state known before it, and materialize puts each client's latest state in the online store. On AWS the same
-directory is staged in S3, loaded into Redshift with COPY and read with a RedshiftSource. Redshift folds names to lower
-case and Feast's Redshift SQL leaves them unquoted, so the export, the table and the view all take sql_names=True,
-which writes L1H1_s11=22 as l1h1_s11_22. A Redshift table holds at most
-1,600 columns, so a wide store is split with column_groups, which keeps each head's columns together, into one table
-and one view per group; redshift_table writes each table's CREATE TABLE from the stored types:
+latest state known before it, and materialize puts each client's latest state in the online store. On PostgreSQL,
+postgres_table writes the table the export is loaded into, read with a PostgreSQLSource. On AWS the same directory is
+staged in S3, loaded into Redshift with COPY and read with a RedshiftSource. Redshift folds names to lower case and
+Feast's Redshift SQL leaves them unquoted, so the export, the table and the view all take sql_names=True, which writes
+L1H1_s11=22 as l1h1_s11_22. A Redshift or PostgreSQL table holds at most 1,600 columns, so a wide store is split with
+column_groups, which keeps each head's columns together, into one table and one view per group; redshift_table writes
+each table's CREATE TABLE from the stored types:
 
     for k, cols in enumerate(column_groups(store.columns())):
         store.export_feast(f"export/heads_{k}/", ids, entities, columns=cols, sql_names=True)   # then upload to S3
@@ -131,6 +132,50 @@ def redshift_table(
     cols += [f'"{c}" {_redshift_type(schema.field(o).type)}' for c, o in zip(shown, names, strict=True)]
     body = ",\n    ".join(cols)
     return f'CREATE TABLE "{table}" (\n    {body})\nDISTKEY("{next(iter(entities))}") SORTKEY("{timestamp_field}")'
+
+
+POSTGRES_MAX_COLUMNS = 1600
+POSTGRES_MAX_NAME = 63
+
+
+def _postgres_type(t: pa.DataType) -> str:
+    """The PostgreSQL column type of a parquet column type."""
+    if pa.types.is_string(t) or pa.types.is_large_string(t):
+        return "text"
+    return _redshift_type(t)  # real, double precision, boolean, integer and bigint are PostgreSQL's names as well
+
+
+def postgres_table(
+    store: HeadFeatureStore,
+    table: str,
+    entities: dict[str, str],
+    columns: Sequence[str] | None = None,
+    timestamp_field: str = "event_timestamp",
+    sql_names: bool = False,
+) -> str:
+    """CREATE TABLE for an export_feast of these columns in PostgreSQL, and an index for the point-in-time join.
+
+    The table has the entity columns with the types given, the two timestamps as timestamptz, and the features typed
+    from the store (float32 as real, strings as text). The index covers the entity columns and the timestamp, which is
+    how Feast's PostgreSQL offline store joins. PostgreSQL cuts names longer than 63 bytes without an error, so they are
+    refused. sql_names=True names the features as export_feast(sql_names=True) writes them.
+    """
+    parts = store._chunks()
+    assert parts, f"no chunks in {store.dir}"
+    schema = pq.read_schema(parts[0])
+    names = store.columns() if columns is None else list(columns)
+    n = len(entities) + 2 + len(names)
+    assert n <= POSTGRES_MAX_COLUMNS, f"{n} columns, above PostgreSQL's {POSTGRES_MAX_COLUMNS}: split with column_groups"
+    shown = to_sql_names(names) if sql_names else names
+    long = [c for c in [table, *entities, *shown] if len(c.encode()) > POSTGRES_MAX_NAME]
+    assert not long, f"names longer than PostgreSQL's {POSTGRES_MAX_NAME} bytes: {long[:3]}"
+    cols = [f'"{c}" {t}' for c, t in entities.items()]
+    cols += [f'"{timestamp_field}" timestamptz', '"created_timestamp" timestamptz']
+    cols += [f'"{c}" {_postgres_type(schema.field(o).type)}' for c, o in zip(shown, names, strict=True)]
+    body = ",\n    ".join(cols)
+    keys = ", ".join(f'"{c}"' for c in [*entities, timestamp_field])
+    index = f"{table[: POSTGRES_MAX_NAME - 4]}_pit"
+    return f'CREATE TABLE "{table}" (\n    {body});\nCREATE INDEX "{index}" ON "{table}" ({keys})'
 
 
 def meta_tags(meta: dict[str, Any]) -> dict[str, str]:
