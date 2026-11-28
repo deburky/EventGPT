@@ -15,6 +15,7 @@ started with `oblako up rds`.
 from __future__ import annotations
 
 import argparse
+import re
 import tempfile
 import time
 from datetime import timedelta
@@ -28,6 +29,7 @@ from feast import Entity, FeatureService, FeatureStore, RepoConfig, ValueType
 from feast.infra.offline_stores.contrib.postgres_offline_store.postgres import PostgreSQLOfflineStoreConfig
 from feast.infra.offline_stores.contrib.postgres_offline_store.postgres_source import PostgreSQLSource
 from feast.infra.online_stores.postgres_online_store.postgres import PostgreSQLOnlineStoreConfig
+from psycopg import sql
 
 from eventgpt.feature_engineering import POSTGRES_MAX_COLUMNS, HeadFeatureStore, column_groups, feature_view, postgres_table, to_sql_names
 
@@ -40,9 +42,9 @@ def load(conn: psycopg.Connection, table: str, export: Path) -> int:
     n = 0
     for part in sorted(export.glob("part-*.parquet")):
         frame = pd.read_parquet(part)
-        cols = ", ".join(f'"{c}"' for c in frame.columns)
+        copy_sql = sql.SQL("COPY {} ({}) FROM STDIN").format(sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, frame.columns)))
         values = frame.astype(object).where(frame.notna(), None)  # missing values as NULL, not as NaN
-        with conn.cursor() as cur, cur.copy(f'COPY "{table}" ({cols}) FROM STDIN') as copy:
+        with conn.cursor() as cur, cur.copy(copy_sql) as copy:
             for row in values.itertuples(index=False):
                 copy.write_row(row)
         n += len(frame)
@@ -53,7 +55,7 @@ def load(conn: psycopg.Connection, table: str, export: Path) -> int:
 def drop(conn: psycopg.Connection, table: str) -> None:
     """Drop a table this run created, after ending any failed transaction."""
     conn.rollback()
-    conn.execute(f'DROP TABLE "{table}"')
+    conn.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(table)))
     conn.commit()
 
 
@@ -77,6 +79,8 @@ def main() -> None:
     t0, run = time.time(), run_id()
     entities, ids = load_entities(a.entities, a.rows)
     stores = {name: HeadFeatureStore(path) for name, path in (v.split("=", 1) for v in a.view)}
+    bad = [n for n in stores if not re.fullmatch(r"[a-z_][a-z0-9_]*", n)]
+    assert not bad, f"view names must be lower-case identifiers (letters, digits, _): {bad}"
     checks, cleanup = Checks(t0), Cleanup()
     work = Path(tempfile.mkdtemp(prefix=f"feast_postgres_{run}_"))
     pg = {"host": a.host, "port": a.port, "database": a.database, "user": a.user, "password": a.password, "sslmode": a.sslmode}

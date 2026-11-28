@@ -99,6 +99,8 @@ def test_postgres_table_types_index_and_limits(tmp_path: Path) -> None:
     assert ddl.endswith('CREATE INDEX "tabular_pit" ON "tabular" ("client_id", "event_timestamp")')
     with pytest.raises(AssertionError, match="63 bytes"):
         postgres_table(store, "t" * 64, {"client_id": "text"})
+    with pytest.raises(AssertionError, match="double quote"):
+        postgres_table(store, 'x"; DROP TABLE y; --', {"client_id": "text"})
     with pytest.raises(AssertionError, match="column_groups"):
         postgres_table(store, "t", {f"k{i}": "integer" for i in range(1596)})
 

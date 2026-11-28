@@ -169,6 +169,8 @@ def postgres_table(
     shown = to_sql_names(names) if sql_names else names
     long = [c for c in [table, *entities, *shown] if len(c.encode()) > POSTGRES_MAX_NAME]
     assert not long, f"names longer than PostgreSQL's {POSTGRES_MAX_NAME} bytes: {long[:3]}"
+    quoted = [c for c in [table, *entities, timestamp_field, *shown] if '"' in c]
+    assert not quoted, f"names with a double quote cannot be quoted identifiers: {quoted[:3]}"
     cols = [f'"{c}" {t}' for c, t in entities.items()]
     cols += [f'"{timestamp_field}" timestamptz', '"created_timestamp" timestamptz']
     cols += [f'"{c}" {_postgres_type(schema.field(o).type)}' for c, o in zip(shown, names, strict=True)]
