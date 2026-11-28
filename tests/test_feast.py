@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eventgpt.feature_engineering import HeadFeatureStore, column_groups, meta_tags, redshift_table, to_sql_names
+from eventgpt.feature_engineering import HeadFeatureStore, column_groups, meta_tags, postgres_table, redshift_table, to_sql_names
 
 
 def filled_store(directory: Path) -> HeadFeatureStore:
@@ -86,6 +86,21 @@ def test_redshift_table_types_and_limits(tmp_path: Path) -> None:
     assert ddl.endswith('DISTKEY("client_id") SORTKEY("event_timestamp")')
     with pytest.raises(AssertionError, match="column_groups"):
         redshift_table(store, "t", {f"k{i}": "integer" for i in range(1597)})
+
+
+def test_postgres_table_types_index_and_limits(tmp_path: Path) -> None:
+    """The PostgreSQL DDL types strings as text and timestamps as timestamptz, indexes the join, and refuses long names."""
+    store = HeadFeatureStore(tmp_path / "store")
+    store.add([0, 1], pd.DataFrame({"n_all": [1.5, 2.0], "n_t1": np.array([1, 2], dtype=np.int32), "kind": ["a", "b"]}))
+    store.flush()
+    ddl = postgres_table(store, "tabular", {"client_id": "text"})
+    assert '"event_timestamp" timestamptz' in ddl and '"n_all" double precision' in ddl
+    assert '"n_t1" integer' in ddl and '"kind" text' in ddl
+    assert ddl.endswith('CREATE INDEX "tabular_pit" ON "tabular" ("client_id", "event_timestamp")')
+    with pytest.raises(AssertionError, match="63 bytes"):
+        postgres_table(store, "t" * 64, {"client_id": "text"})
+    with pytest.raises(AssertionError, match="column_groups"):
+        postgres_table(store, "t", {f"k{i}": "integer" for i in range(1596)})
 
 
 def test_sql_names_are_plain_identifiers() -> None:
