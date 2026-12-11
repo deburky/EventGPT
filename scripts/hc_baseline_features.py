@@ -51,8 +51,8 @@ def num(v: str) -> float:
     return float(d) if d and d != "-" else np.nan
 
 
-def features(fold: Fold, rows: pd.DataFrame) -> pd.DataFrame:
-    """One row of features per case, from its events before the cut."""
+def features(fold: Fold, rows: pd.DataFrame, rich: bool = False) -> pd.DataFrame:
+    """One row of features per case, from its events before the cut; rich adds the raw fields of recent events."""
     inv = {i: s for s, i in fold.vocab.structured.items()}
     es, toks, et = fold.event_start, fold.tokens, fold.event_time
     n_tok = len(toks)
@@ -65,6 +65,10 @@ def features(fold: Fold, rows: pd.DataFrame) -> pd.DataFrame:
         cnt = {k: 0 for k in KINDS}
         win = {(k, w): 0 for k in KINDS for w in WINDOWS}
         pays: list[tuple[float, float, float, float]] = []  # time, n, late, pdpd
+        pay_raw: list[tuple[float, dict[str, str]]] = []
+        seq: list[tuple[str, float]] = []
+        tax_raw: list[dict[str, str]] = []
+        app_raw: list[dict[str, str]] = []
         kinds_seq: list[str] = []
         first_t = None
         for e in range(a, a + int(nh)):
@@ -86,6 +90,13 @@ def features(fold: Fold, rows: pd.DataFrame) -> pd.DataFrame:
                     if t >= cut - w * DAY:
                         win[(kind, w)] += 1
             last[kind], last_t[kind] = fields, t
+            seq.append((kind, t))
+            if kind == "cb_pay":
+                pay_raw.append((t, fields))
+            elif kind == "tax":
+                tax_raw.append(fields)
+            elif kind == "app":
+                app_raw.append(fields)
             if kind == "cb_pay":
                 pays.append((t, num(fields.get("n", "")), num(fields.get("late", "")), num(fields.get("pdpd", ""))))
         for k in KINDS:
@@ -120,6 +131,18 @@ def features(fold: Fold, rows: pd.DataFrame) -> pd.DataFrame:
             else:
                 break
         f["pay.same_run"] = run
+        if rich:
+            for j, (t, fl) in enumerate(reversed(pay_raw[-12:]), start=1):
+                for key in ("n", "late", "pdpd", "pov"):
+                    f[f"pay-{j}.{key}"] = fl.get(key, "none")
+                f[f"pay-{j}.days"] = (cut - t) / DAY
+            for j, (k, t) in enumerate(reversed(seq[-8:]), start=1):
+                f[f"ev-{j}.kind"] = k
+                f[f"ev-{j}.days"] = (cut - t) / DAY
+            for j, fl in enumerate(reversed(tax_raw[-3:]), start=1):
+                f[f"tax-{j}.src"], f[f"tax-{j}.tamt"] = fl.get("src", "none"), fl.get("tamt", "none")
+            for j, fl in enumerate(reversed(app_raw[-3:]), start=1):
+                f[f"app-{j}.status"] = fl.get("status", "none")
         out.append(f)
     return pd.DataFrame(out)
 
@@ -130,6 +153,7 @@ def main() -> None:
     p.add_argument("--per-fold", type=int, default=6000)
     p.add_argument("--n-test", type=int, default=10000)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--rich", action="store_true", help="add the raw fields of the last payment months and events")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     t0 = time.time()
@@ -146,7 +170,7 @@ def main() -> None:
             last = fold.event_time[fold.client_events[ci] + nh - 1]
             dt = vocab.dt_tokens(np.maximum(rows["cut"].to_numpy() - last, 0).astype(np.float64))
             truth[split].append(true_claims(fold, rows, g, dt))
-            fe = features(fold, rows)
+            fe = features(fold, rows, a.rich)
             fe.insert(0, "dt_cut", [f"{int(x)}" for x in dt])
             fe.insert(0, "case_id", rows["case_id"].to_numpy())
             fe.insert(0, "fold", k)

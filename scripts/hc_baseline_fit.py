@@ -104,6 +104,7 @@ def main() -> None:
         cl_te, q_te = claims(P_te, classes)
         c_va = (cl_va == y_tr_full[va_idx]).astype(float)
         c_te = (cl_te == y_te).astype(float)
+        results[f"{name}_val"] = metrics(c_va, q_va)  # raw, on the rows that chose the model and fit the calibration
         for how, q in calibrated(q_va, c_va, q_te).items():
             results[f"{name}_{how}"] = metrics(c_te, q)
             rows[f"q_{name}_{how}"] = q
