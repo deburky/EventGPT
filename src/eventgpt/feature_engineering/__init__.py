@@ -22,6 +22,13 @@ from eventgpt.feature_engineering.attention_heads import (
     token_attributes,
 )
 from eventgpt.feature_engineering.embeddings import EmbeddingFeatures, OutputRecorder
+from eventgpt.feature_engineering.evidence import (
+    chain_weights,
+    evidence_features,
+    evidence_frame,
+    last_in_weights,
+    shared_evidence,
+)
 from eventgpt.feature_engineering.feast_views import (
     POSTGRES_MAX_COLUMNS,
     REDSHIFT_MAX_COLUMNS,
@@ -50,8 +57,11 @@ __all__ = [
     "FieldValues",
     "HeadFeatureStore",
     "HeadFeatures",
+    "chain_weights",
     "column_groups",
     "drop_events",
+    "evidence_features",
+    "evidence_frame",
     "feature_definitions",
     "feature_view",
     "field_attributes",
@@ -59,6 +69,7 @@ __all__ = [
     "grad_rollout",
     "group_tokens",
     "head_summaries",
+    "last_in_weights",
     "meta_tags",
     "model_fingerprint",
     "OutputRecorder",
@@ -71,6 +82,7 @@ __all__ = [
     "rollout",
     "sagemaker_names",
     "sdpa_weights",
+    "shared_evidence",
     "stack_layers",
     "to_sql_names",
     "token_attributes",
